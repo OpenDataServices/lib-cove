@@ -6,6 +6,7 @@ from unittest import mock
 
 import jsonschema
 import pytest
+import requests
 from freezegun import freeze_time
 from referencing.exceptions import CannotDetermineSpecification
 
@@ -909,6 +910,81 @@ def test_get_orgids_prefixes_opens_and_moves_file_when_updating(
         assert rename_mock.call_count == 1
         assert rename_mock.call_args_list[0][0][0] == "/path/to/tmp"
         assert rename_mock.call_args_list[0][0][1].endswith("org-ids.json")
+
+
+@freeze_time("2020-01-02")
+def test_get_orgids_prefixes_raises_when_no_local_file_and_request_fails(
+    requests_mock,
+):
+    requests_mock.get(
+        "http://org-id.guide/download.json", exc=requests.exceptions.ConnectionError
+    )
+
+    with mock.patch("builtins.open", side_effect=FileNotFoundError):
+        with pytest.raises(requests.exceptions.ConnectionError):
+            get_orgids_prefixes()
+
+
+@freeze_time("2020-01-02")
+@mock.patch("libcove.lib.common.shutil.move")
+def test_get_orgids_prefixes_falls_back_to_stale_cache_on_exception(
+    move_mock, requests_mock
+):
+    file_data = {
+        "downloaded": "2020-01-01",
+        "lists": [{"code": "file-id-1"}, {"code": "file-id-2"}],
+    }
+    requests_mock.get(
+        "http://org-id.guide/download.json", exc=requests.exceptions.ConnectionError
+    )
+
+    with mock.patch("builtins.open", mock.mock_open(read_data=json.dumps(file_data))):
+        result = get_orgids_prefixes()
+
+    assert sorted(result) == ["file-id-1", "file-id-2"]
+
+    move_mock.assert_not_called()
+
+
+@freeze_time("2020-01-02")
+@mock.patch("libcove.lib.common.shutil.move")
+def test_get_orgids_prefixes_falls_back_to_stale_cache_on_http_error_status(
+    move_mock, requests_mock
+):
+    file_data = {
+        "downloaded": "2020-01-01",
+        "lists": [{"code": "file-id-1"}],
+    }
+    requests_mock.get("http://org-id.guide/download.json", status_code=500)
+
+    with mock.patch("builtins.open", mock.mock_open(read_data=json.dumps(file_data))):
+        result = get_orgids_prefixes()
+
+    assert result == ["file-id-1"]
+    move_mock.assert_not_called()
+
+
+@freeze_time("2020-01-02")
+@mock.patch("libcove.lib.common.shutil.move")
+@mock.patch("libcove.lib.common.NamedTemporaryFile")
+def test_get_orgids_prefixes_returns_fresh_data_when_save_fails(
+    tmp_mock, move_mock, requests_mock
+):
+    move_mock.side_effect = OSError()
+
+    file_data = {
+        "downloaded": "2020-01-01",
+        "lists": [{"code": "file-id-1"}],
+    }
+    request_data = {"lists": [{"code": "dl-id-001"}]}
+    requests_mock.get(
+        "http://org-id.guide/download.json", text=json.dumps(request_data)
+    )
+
+    with mock.patch("builtins.open", mock.mock_open(read_data=json.dumps(file_data))):
+        result = get_orgids_prefixes()
+
+    assert result == ["dl-id-001"]
 
 
 def test_add_field_coverage():

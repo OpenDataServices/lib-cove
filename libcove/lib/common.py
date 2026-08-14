@@ -1412,13 +1412,12 @@ def org_id_file_fresh(org_id_file_contents, check_date):
 
 
 def get_orgids_prefixes(orgids_url=None):
-    """Get org-ids.json file from file system (or fetch remotely if it doesn't exist)"""
+    """Get org-ids.json file from file system, refreshing from orgids_url is missing or stale."""
     local_org_ids_file = os.path.join(
         os.path.dirname(os.path.realpath(__file__)), "org-ids.json"
     )
     today = datetime.date.today()
-    if orgids_url is None:
-        orgids_url = "http://org-id.guide/download.json"
+    orgids_url = orgids_url or "http://org-id.guide/download.json"
     org_id_file_contents = None
 
     # Try to grab the data from the local filesystem
@@ -1433,16 +1432,28 @@ def get_orgids_prefixes(orgids_url=None):
     ):
         # Refresh the file
         try:
-            org_id_file_contents = requests.get(orgids_url).json()
-        except requests.exceptions.RequestException as e:
-            # We have tried locally and remotely with no luck. We have to raise.
-            raise e
+            response = requests.get(orgids_url, timeout=60)
+            response.raise_for_status()
+            org_id_file_contents = response.json()
+            org_id_file_contents["downloaded"] = str(today)
+        except (requests.exceptions.RequestException, ValueError) as e:
+            if org_id_file_contents is None:
+                # We have tried locally and remotely with no luck. We have to raise.
+                raise e
+            logger.warning(
+                f"Failed to refresh org ids from {orgids_url}, falling back to stale local cache ({org_id_file_contents['downloaded']}): {e}"
+            )
+        else:
+            # Use a tempfile and move to create new file here for atomicity
+            try:
+                with NamedTemporaryFile(mode="w", delete=False) as tmp:
+                    json.dump(org_id_file_contents, tmp, indent=2)
+                shutil.move(tmp.name, local_org_ids_file)
+            except OSError as e:
+                logger.warning(
+                    f"Fetched fresh org ids from {orgids_url} but could not persist to file: {e}"
+                )
 
-        org_id_file_contents["downloaded"] = "%s" % today
-        # Use a tempfile and move to create new file here for atomicity
-        with NamedTemporaryFile(mode="w", delete=False) as tmp:
-            json.dump(org_id_file_contents, tmp, indent=2)
-        shutil.move(tmp.name, local_org_ids_file)
     # Return either the original file data, if it was found to be fresh, or the new data, if we were able to retrieve it.
     return [org_list["code"] for org_list in org_id_file_contents["lists"]]
 
