@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Fixed
+
+- Avoid scanning the data again when no additional fields were found, and respect `fields_regex` when counting additional fields ([#65](https://github.com/OpenDataServices/lib-cove/issues/65)).
+
 ## [0.32.1] - 2024-06-28
 
 ### Fixed
