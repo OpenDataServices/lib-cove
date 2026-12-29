@@ -787,10 +787,10 @@ def get_counts_additional_fields(
     fields_regex=False,
     additional_fields_info=None,
 ):
-    if not additional_fields_info:
+    if additional_fields_info is None:
         schema_fields = schema_obj.get_pkg_schema_fields()
         additional_fields_info = get_additional_fields_info(
-            json_data, schema_fields, context, fields_regex=False
+            json_data, schema_fields, context, fields_regex=fields_regex
         )
 
     return [

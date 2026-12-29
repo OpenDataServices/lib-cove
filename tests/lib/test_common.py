@@ -18,6 +18,7 @@ from libcove.lib.common import (
     fields_present_generator,
     get_additional_codelist_values,
     get_additional_fields_info,
+    get_counts_additional_fields,
     get_field_coverage,
     get_fields_present,
     get_json_data_deprecated_fields,
@@ -532,6 +533,26 @@ def test_get_additional_fields_info():
         )
         == 2
     )
+
+
+def test_get_counts_additional_fields_reuses_empty_result():
+    data = {"title": "Roads", "title_fr": "Routes"}
+    schema = mock.Mock()
+    schema.get_pkg_schema_fields.return_value = {"/title"}
+    info = get_additional_fields_info(data, {"/title"}, {}, fields_regex=True)
+    assert info == {}
+
+    assert (
+        get_counts_additional_fields(
+            data, schema, "", {}, fields_regex=True, additional_fields_info=info
+        )
+        == []
+    )
+    schema.get_pkg_schema_fields.assert_not_called()
+
+    # Without a previous result the same filter should apply on the first pass.
+    assert get_counts_additional_fields(data, schema, "", {}, fields_regex=True) == []
+    assert get_counts_additional_fields(data, schema, "", {}) == [("", "title_fr", 1)]
 
 
 @freeze_time("2020-01-02")
