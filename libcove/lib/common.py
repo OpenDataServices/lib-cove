@@ -1066,51 +1066,44 @@ def get_json_data_generic_paths(json_data, generic_paths, path=(), generic_key=(
 
 
 def get_json_data_deprecated_fields(json_data_paths, schema_obj):
-    deprecated_schema_paths = _get_schema_deprecated_paths(schema_obj)
-    deprecated_json_data_paths = [
-        path for path in deprecated_schema_paths if path[0] in json_data_paths
-    ]
-    # Generate a dict sorted by deprecated field names (keys) mapping
-    # to a unordered tuple of tuples:
-    # {deprecated_field: ((path, path... ), (version, description))}
+    """Group deprecated fields by name without losing occurrences in other sections."""
+    by_name = collections.defaultdict(list)
+    for path, explanation in _get_schema_deprecated_paths(schema_obj):
+        if path in json_data_paths:
+            by_name[path[-1]].append((path, explanation))
+
     deprecated_fields = {}
-    for generic_path in sorted(deprecated_json_data_paths, key=lambda tup: tup[0][-1]):
-        deprecated_fields[generic_path[0][-1]] = tuple()
-
-        # Be defensive against invalid schema data and corner cases.
-        # e.g. (invalid OCDS data):
-        # {"version":"1.1", "releases":{"buyer":{"additionalIdentifiers":[]}}}
-        if hasattr(json_data_paths[generic_path[0]], "keys"):
-            deprecated_fields[generic_path[0][-1]] += (
-                tuple(key for key in json_data_paths[generic_path[0]].keys()),
-                generic_path[1],
+    for field, matches in sorted(by_name.items()):
+        # A shared definition can be used at several paths. Only qualify the
+        # name when a single explanation would misrepresent one of the fields.
+        qualify = any(reason != matches[0][1] for _, reason in matches)
+        for path, explanation in sorted(matches):
+            key = field
+            if qualify:
+                key = "/" + "/".join(path)
+                # A literal property name can itself look like a path.
+                while key in by_name or key in deprecated_fields:
+                    key = "/" + key
+            details = deprecated_fields.setdefault(
+                key, {"paths": [], "explanation": explanation}
             )
-        else:
-            deprecated_fields[generic_path[0][-1]] += (
-                (generic_path[0],),
-                generic_path[1],
+            if qualify:
+                # API consumers still need the field name within its parent.
+                details["field"] = field
+
+            occurrences = json_data_paths[path]
+            # Fall back to the schema path for malformed data.
+            paths = occurrences.keys() if hasattr(occurrences, "keys") else (path,)
+            # An array is deprecated as a whole, not once per element.
+            details["paths"].extend(
+                item[:-1] for item in paths if not isinstance(item[-1], int)
             )
 
-    # Order the path tuples in values for deprecated_fields.
-    deprecated_fields_output = {}
-    for field, paths in deprecated_fields.items():
-        sorted_paths = tuple(sorted(paths[0]))
-
-        # Avoid adding terminal paths for array indexes as only whole arrays can be deprecated.
-        # TODO: check, is that true for all cases?
-        slashed_paths = tuple(
-            (
-                "/".join((map(str, sort_path[:-1])))
-                for sort_path in sorted_paths
-                if type(sort_path[-1]) != int
-            )
+    for details in deprecated_fields.values():
+        details["paths"] = tuple(
+            "/".join(map(str, parent)) for parent in sorted(details["paths"])
         )
-        deprecated_fields_output[field] = {
-            "paths": slashed_paths,
-            "explanation": paths[1],
-        }
-
-    return deprecated_fields_output
+    return deprecated_fields
 
 
 def get_json_data_missing_ids(json_data_paths, schema_obj):

@@ -236,6 +236,63 @@ def test_get_json_data_deprecated_fields():
         )
 
 
+def test_deprecated_field_used_in_multiple_sections():
+    schema_obj = get_schema_obj(
+        "release_package_schema_ref_release_schema_deprecated_fields"
+    )
+    data = {
+        "releases": [
+            {
+                "tender": {"items": [{"quantity": 4}]},
+                "awards": [{"items": [{"quantity": 3}, {"quantity": 1}]}],
+                "contracts": [{"items": [{"quantity": 2}]}],
+            },
+            {"awards": [{"items": [{"quantity": 6}]}]},
+        ]
+    }
+    paths = get_json_data_generic_paths(data, {})
+    assert get_json_data_deprecated_fields(paths, schema_obj) == {
+        "quantity": {
+            "paths": (
+                "releases/0/awards/0/items/0",
+                "releases/0/awards/0/items/1",
+                "releases/0/contracts/0/items/0",
+                "releases/0/tender/items/0",
+                "releases/1/awards/0/items/0",
+            ),
+            "explanation": ("1.1", "Nobody cares about quantities"),
+        }
+    }
+
+
+def test_same_name_with_different_deprecations():
+    # A literal key that looks like a path must remain a separate field.
+    deprecations = [
+        (("buyer", "old"), ("1.0", "Use buyer ID")),
+        (("seller", "old"), ("1.1", "Use seller name")),
+        (("buyer/old",), ("1.2", "Use new")),
+    ]
+    data = {"seller": {"old": "A"}, "buyer": {"old": "B"}, "buyer/old": "C"}
+    paths = get_json_data_generic_paths(data, {})
+    with mock.patch(
+        "libcove.lib.common._get_schema_deprecated_paths", return_value=deprecations
+    ):
+        fields = get_json_data_deprecated_fields(paths, None)
+    assert fields == {
+        "/buyer/old": {
+            "field": "old",
+            "paths": ("buyer",),
+            "explanation": ("1.0", "Use buyer ID"),
+        },
+        "/seller/old": {
+            "field": "old",
+            "paths": ("seller",),
+            "explanation": ("1.1", "Use seller name"),
+        },
+        "buyer/old": {"paths": ("",), "explanation": ("1.2", "Use new")},
+    }
+
+
 def test_fields_present_1():
     assert get_fields_present({}) == {}
 
@@ -1392,7 +1449,7 @@ def test_nullable_objects_and_arrays(tmpdir):
 
     # _get_schema_deprecated_paths
     assert context["deprecated_fields"] == {
-        "scale": {"explanation": ("1.1", ""), "paths": ("object",)}
+        "scale": {"explanation": ("1.1", ""), "paths": ("array/0", "object")}
     }
 
     assert get_schema_codelist_paths(schema_obj, json_data) == {
